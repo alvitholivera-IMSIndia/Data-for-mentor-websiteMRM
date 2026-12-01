@@ -1,26 +1,119 @@
 {% extends "base.html" %}{% block title %}Users{% endblock %}
 {% block body %}
-<datalist id="rl">{% for r in regions %}<option value="{{ r }}">{% endfor %}</datalist>
-<datalist id="cl">{% for r in centers %}<option value="{{ r }}">{% endfor %}</datalist>
+<style>
+.pick{position:relative;display:inline-block}
+.pick>summary{list-style:none;cursor:pointer;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:170px;max-width:250px}
+.pick>summary::-webkit-details-marker{display:none}
+.pick>summary:after{content:"  ▾";color:var(--mute)}
+.pick .panel{position:absolute;z-index:40;top:100%;left:0;margin-top:4px;min-width:280px;max-width:380px;max-height:320px;overflow:auto;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.22)}
+.pick .panel label{display:flex;gap:7px;align-items:flex-start;margin:3px 0;font-size:13px;color:var(--ink);cursor:pointer}
+.pick .panel .grp{margin:9px 0 2px;font-size:12px;font-weight:700;color:var(--mute)}
+.pick .panel .srch{width:100%;margin-bottom:6px;box-sizing:border-box}
+.pick .panel .hint{color:var(--mute);font-size:12px;margin:4px 0}
+.pick .panel .warn{color:var(--err);font-size:12px}
+.pick .panel label.all{padding-bottom:5px;margin-bottom:4px;border-bottom:1px solid var(--line);font-weight:700}
+</style>
+<script id="geo" type="application/json">{{ geo|tojson }}</script>
 <div class="card"><h3 style="margin-top:0">Add mentor / admin</h3>
-<form method="post" action="{{ url_for('admin_user_save') }}" class="row"><input type="hidden" name="csrf" value="{{ csrf() }}">
+<form method="post" action="{{ url_for('admin_user_save') }}" class="row uf" data-regions="" data-centers=""><input type="hidden" name="csrf" value="{{ csrf() }}">
 <div><label>Email</label><input name="email" type="email" required></div>
 <div><label>Name</label><input name="name"></div>
 <div><label>Password</label><input name="password" required minlength="6"></div>
 <div><label>Product(s)</label><div style="display:flex;gap:10px;height:34px;align-items:center">{% for code, p in prods.items() %}<label style="display:inline-flex;gap:4px;align-items:center;margin:0;color:var(--ink);font-size:14px"><input type="checkbox" name="products" value="{{ code }}"> {{ p.label }}</label>{% endfor %}</div></div>
-<div><label>Region(s) – comma separated, * = all</label><input name="regions" list="rl" placeholder="Mumbai"></div>
-<div><label>Centre(s) – empty = whole region</label><input name="centers" list="cl"></div>
+<div><label>Region(s)</label><details class="pick"><summary class="reg-sum">Choose region(s)</summary><div class="panel reg-panel"></div></details></div>
+<div><label>Centre(s) – none = whole region</label><details class="pick"><summary class="cen-sum">Whole region(s)</summary><div class="panel cen-panel"></div></details></div>
 <div><label><input type="checkbox" name="is_admin"> Admin</label></div>
 <button>Add</button></form>
-<p class="mute" style="margin-bottom:0">A mentor sees only the ticked product(s), and within them only their region(s). Admins see every product and region.</p></div>
+<p class="mute" style="margin-bottom:0">Pick the product(s) first, then the region(s), then (optionally) specific centres inside those regions. A mentor sees only what is ticked. Admins see every product and region.{% if not geo.regions %} <b>No regions yet – load data on the Data page first.</b>{% endif %}</p></div>
 <div class="card"><h3 style="margin-top:0">Users</h3>
 <table class="plain"><tr><th>Email / name</th><th>Product(s)</th><th>Region(s)</th><th>Centre(s)</th><th>Admin</th><th>Active</th><th>New password</th><th></th></tr>
-{% for x in users %}<tr><form method="post" action="{{ url_for('admin_user_save') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="id" value="{{ x.id }}">
-<td>{{ x.email }}<br><input name="name" value="{{ x.name }}" style="width:150px"></td>
-<td>{% for code, p in prods.items() %}<label style="display:block;margin:0 0 4px;color:var(--ink);font-size:14px"><input type="checkbox" name="products" value="{{ code }}" {{ 'checked' if code in x.product_list }}> {{ p.label }}</label>{% endfor %}</td>
-<td><input name="regions" value="{{ x.regions }}" list="rl"></td><td><input name="centers" value="{{ x.centers }}" list="cl"></td>
-<td><input type="checkbox" name="is_admin" {{ 'checked' if x.is_admin }}></td><td><input type="checkbox" name="active" {{ 'checked' if x.active }}></td>
-<td><input name="password" placeholder="leave blank" style="width:120px"></td>
-<td><button>Save</button></form>
+{% for x in users %}<tr class="uf" data-form="f{{ x.id }}" data-regions="{{ x.regions }}" data-centers="{{ x.centers }}">
+<td>{{ x.email }}<br><input form="f{{ x.id }}" name="name" value="{{ x.name }}" style="width:150px"></td>
+<td>{% for code, p in prods.items() %}<label style="display:block;margin:0 0 4px;color:var(--ink);font-size:14px"><input form="f{{ x.id }}" type="checkbox" name="products" value="{{ code }}" {{ 'checked' if code in x.product_list }}> {{ p.label }}</label>{% endfor %}</td>
+<td><details class="pick"><summary class="reg-sum">Choose region(s)</summary><div class="panel reg-panel"></div></details></td>
+<td><details class="pick"><summary class="cen-sum">Whole region(s)</summary><div class="panel cen-panel"></div></details></td>
+<td><input form="f{{ x.id }}" type="checkbox" name="is_admin" {{ 'checked' if x.is_admin }}></td><td><input form="f{{ x.id }}" type="checkbox" name="active" {{ 'checked' if x.active }}></td>
+<td><input form="f{{ x.id }}" name="password" placeholder="leave blank" style="width:120px"></td>
+<td><form id="f{{ x.id }}" method="post" action="{{ url_for('admin_user_save') }}" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="id" value="{{ x.id }}"><button>Save</button></form>
 {% if x.id != u.id %}<form method="post" action="{{ url_for('admin_user_delete', uid=x.id) }}" style="display:inline" onsubmit="return confirm('Delete {{ x.email }}?')"><input type="hidden" name="csrf" value="{{ csrf() }}"><button class="danger">Delete</button></form>{% endif %}</td></tr>{% endfor %}
-</table></div>{% endblock %}
+</table></div>
+<script>
+(function(){
+var GEO=JSON.parse(document.getElementById("geo").textContent);
+function csv(s){return (s||"").split(",").map(function(x){return x.trim();}).filter(Boolean);}
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");}
+function byName(a,b){return a.toLowerCase()<b.toLowerCase()?-1:a.toLowerCase()>b.toLowerCase()?1:0;}
+document.querySelectorAll(".uf").forEach(init);
+document.addEventListener("click",function(e){            // close any open picker when clicking elsewhere
+  document.querySelectorAll("details.pick[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});
+});
+function init(root){
+  var fid=root.getAttribute("data-form")||"";
+  var fattr=fid?' form="'+fid+'"':"";
+  var regs=new Set(csv(root.getAttribute("data-regions")));
+  var cens=new Set(csv(root.getAttribute("data-centers")));
+  var regPanel=root.querySelector(".reg-panel"), cenPanel=root.querySelector(".cen-panel");
+  var regSum=root.querySelector(".reg-sum"), cenSum=root.querySelector(".cen-sum");
+  function prods(){return Array.prototype.map.call(root.querySelectorAll("input[name=products]:checked"),function(i){return i.value;});}
+  function hasProd(list){var p=prods();if(!p.length)return true;return (list||[]).some(function(x){return p.indexOf(x)>=0;});}
+  function search(panel){
+    var q=(panel.querySelector(".srch")||{}).value||"";q=q.toLowerCase();
+    panel.querySelectorAll("label:not(.all)").forEach(function(l){l.style.display=l.textContent.toLowerCase().indexOf(q)>=0?"":"none";});
+  }
+  function renderRegions(){
+    var keep=(regPanel.querySelector(".srch")||{}).value||"";
+    var names=Object.keys(GEO.regions).filter(function(r){return hasProd(GEO.regions[r])||regs.has(r);});
+    regs.forEach(function(r){if(r!=="*"&&!(r in GEO.regions)&&names.indexOf(r)<0)names.push(r);});
+    names.sort(byName);
+    var all=regs.has("*"), h='<input class="srch" placeholder="Search regions" value="'+esc(keep)+'">';
+    h+='<label class="all"><input type="checkbox" name="regions" value="*"'+fattr+(all?" checked":"")+'> All regions</label>';
+    if(!names.length)h+='<div class="hint">No regions in the loaded data for the ticked product(s).</div>';
+    names.forEach(function(r){
+      var note=!(r in GEO.regions)?' <span class="warn">(not in loaded data)</span>':(!hasProd(GEO.regions[r])?' <span class="warn">(no data for ticked product)</span>':"");
+      h+='<label><input type="checkbox" name="regions" value="'+esc(r)+'"'+fattr+(regs.has(r)&&!all?" checked":"")+(all?" disabled":"")+'> <span>'+esc(r)+note+'</span></label>';
+    });
+    regPanel.innerHTML=h; search(regPanel);
+    var n=Array.from(regs).filter(function(x){return x!=="*";});
+    regSum.textContent=all?"All regions":!n.length?"Choose region(s)":n.length<=2?n.join(", "):n.length+" regions";
+  }
+  function renderCentres(){
+    var keep=(cenPanel.querySelector(".srch")||{}).value||"";
+    if(regs.has("*")){cens.clear();cenPanel.innerHTML='<div class="hint">All regions are selected, so centres are not needed.</div>';cenSum.textContent="All centres";return;}
+    var chosen=Array.from(regs).sort(byName), h="";
+    if(!chosen.length){cenPanel.innerHTML='<div class="hint">Choose region(s) first. Then you can narrow to specific centres.</div>';cens.clear();cenSum.textContent="Whole region(s)";return;}
+    h='<input class="srch" placeholder="Search centres" value="'+esc(keep)+'">';
+    var shown=new Set();
+    chosen.forEach(function(r){
+      var list=Object.keys(GEO.centres).filter(function(c){var g=GEO.centres[c];return g.region===r&&(hasProd(g.products)||cens.has(c));}).sort(byName);
+      h+='<div class="grp">'+esc(r)+(list.length?"":' – no centres')+'</div>';
+      list.forEach(function(c){shown.add(c);
+        h+='<label><input type="checkbox" name="centers" value="'+esc(c)+'"'+fattr+(cens.has(c)?" checked":"")+'> <span>'+esc(c)+'</span></label>';});
+    });
+    var stray=Array.from(cens).filter(function(c){return !shown.has(c);});   // saved earlier but not in these regions
+    cens=new Set(Array.from(cens).filter(function(c){return shown.has(c)||!(c in GEO.centres);}));
+    Array.from(cens).filter(function(c){return !shown.has(c);}).forEach(function(c){
+      h+='<label><input type="checkbox" name="centers" value="'+esc(c)+'"'+fattr+' checked> <span>'+esc(c)+' <span class="warn">(not in loaded data)</span></span></label>';});
+    cenPanel.innerHTML=h; search(cenPanel);
+    cenSum.textContent=cens.size?cens.size+" centre"+(cens.size>1?"s":""):"Whole region(s)";
+  }
+  regPanel.addEventListener("change",function(e){
+    var t=e.target; if(t.name!=="regions")return;
+    if(t.value==="*"){regs.clear(); if(t.checked)regs.add("*");}
+    else{regs.delete("*"); if(t.checked)regs.add(t.value);else regs.delete(t.value);}
+    renderRegions(); renderCentres();
+  });
+  cenPanel.addEventListener("change",function(e){
+    var t=e.target; if(t.name!=="centers")return;
+    if(t.checked)cens.add(t.value);else cens.delete(t.value);
+    cenSum.textContent=cens.size?cens.size+" centre"+(cens.size>1?"s":""):"Whole region(s)";
+  });
+  [regPanel,cenPanel].forEach(function(p){
+    p.addEventListener("input",function(e){if(e.target.classList.contains("srch"))search(p);});
+    p.addEventListener("keydown",function(e){if(e.key==="Enter"&&e.target.classList.contains("srch"))e.preventDefault();});
+  });
+  root.addEventListener("change",function(e){if(e.target.name==="products"){renderRegions();renderCentres();}});
+  renderRegions(); renderCentres();
+}
+})();
+</script>
+{% endblock %}
