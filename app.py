@@ -346,13 +346,28 @@ def create_app():
         return csv_response(ctx["cols"], "mrm-comparison", ctx["product"], ctx["cohort"])
 
     # ---------- admin: users ----------
+    def geo_data():
+        """Every region and centre that exists in the loaded data, with the products it appears in."""
+        regs, cens = {}, {}
+        for r in db.session.query(CenterData.product, CenterData.region, CenterData.center).distinct():
+            regs.setdefault(r.region, set()).add(r.product)
+            c = cens.setdefault(r.center, {"region": r.region, "products": set()})
+            c["products"].add(r.product)
+        return {"regions": {k: sorted(v) for k, v in regs.items()},
+                "centres": {k: {"region": v["region"], "products": sorted(v["products"])} for k, v in cens.items()}}
+
     @app.route("/admin/users")
     @login_required(admin=True)
     def admin_users(u):
         return render_template("admin_users.html", u=u, users=User.query.order_by(User.email).all(),
-                               prods={c: P.PRODUCTS[c] for c in P.enabled_codes()},
-                               regions=sorted({r.region for r in CenterData.query.all()}),
-                               centers=sorted({r.center for r in CenterData.query.all()}))
+                               prods={c: P.PRODUCTS[c] for c in P.enabled_codes()}, geo=geo_data())
+
+    def _values(name):
+        """All ticked values of a field. Also accepts the old 'a, b, c' text form."""
+        out = []
+        for v in request.form.getlist(name):
+            out += [x.strip() for x in v.split(",") if x.strip()]
+        return list(dict.fromkeys(out))
 
     @app.route("/admin/users/save", methods=["POST"])
     @login_required(admin=True)
@@ -362,9 +377,33 @@ def create_app():
         pw = request.form.get("password", "")
         target = db.session.get(User, int(uid)) if uid else None
         codes = [c for c in request.form.getlist("products") if c in P.enabled_codes()]
-        if not codes and not request.form.get("is_admin") and not (target and target.id == u.id):
-            flash("Tick at least one product (PG / UG) for a mentor", "err")
+        is_admin = bool(request.form.get("is_admin")) or bool(target and target.id == u.id)
+        if not codes and not is_admin:
+            flash("Tick at least one product (PG / UG / Law) for a mentor", "err")
             return redirect(url_for("admin_users"))
+        regions, centers = _values("regions"), _values("centers")
+        geo = geo_data()
+        if not is_admin and not regions:
+            flash("Choose at least one region (or “All regions”) for a mentor", "err")
+            return redirect(url_for("admin_users"))
+        warnings = []
+        if "*" in regions:
+            regions, centers = ["*"], []                       # all regions: centres are not needed
+        else:
+            chosen = {r.lower() for r in regions}
+            wrong = [c for c in centers if c in geo["centres"] and geo["centres"][c]["region"].lower() not in chosen]
+            if wrong:
+                flash("These centres are not in the region(s) you chose: " + ", ".join(
+                    f"{c} (region {geo['centres'][c]['region']})" for c in wrong) +
+                    ". Tick their region too, or untick the centre.", "err")
+                return redirect(url_for("admin_users"))
+            unknown = [x for x in regions + centers if x not in geo["regions"] and x not in geo["centres"]]
+            if unknown:
+                warnings.append("not found in the loaded data: " + ", ".join(unknown))
+            if codes:
+                nodata = [r for r in regions if r in geo["regions"] and not set(geo["regions"][r]) & set(codes)]
+                if nodata:
+                    warnings.append("no data for the ticked product(s): " + ", ".join(nodata))
         if not target:
             if not email or len(pw) < 6:
                 flash("Email and a password of at least 6 characters are required", "err")
@@ -375,8 +414,8 @@ def create_app():
             target = User(email=email)
             db.session.add(target)
         target.name = request.form.get("name", "").strip()
-        target.regions = request.form.get("regions", "").strip()
-        target.centers = request.form.get("centers", "").strip()
+        target.regions = ",".join(regions)
+        target.centers = ",".join(centers)
         target.products = ",".join(codes)
         target.is_admin = bool(request.form.get("is_admin"))
         target.active = bool(request.form.get("active")) if uid else True
@@ -389,6 +428,8 @@ def create_app():
             target.password_hash = generate_password_hash(pw)
         db.session.commit()
         flash(f"Saved {target.email}", "ok")
+        if warnings:
+            flash("Heads-up for " + target.email + " – " + "; ".join(warnings) + ". They would see nothing for those.", "err")
         return redirect(url_for("admin_users"))
 
     @app.route("/admin/users/<int:uid>/delete", methods=["POST"])
