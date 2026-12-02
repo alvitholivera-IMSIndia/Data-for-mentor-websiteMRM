@@ -11,6 +11,7 @@
 <span class="mute">{{ d.rows }} student rows read · {{ d.ignored }} left out as “Ignore” / no centre{% if d.no_cohort %} · <span style="color:#b42318">{{ d.no_cohort }} rows had no recognisable year</span>{% endif %}{% if d.month %} · latest month column: {{ d.month }}{% endif %}</span>
 
 {% if d.missing %}<br><span style="color:#b42318">Columns not found: {{ d.missing|join(', ') }}</span>{% endif %}
+{% if d.truncated %}<br><span style="color:#b42318">Some values were longer than the database allows and were cut short: {% for f, x in d.truncated.items() %}{{ f }} ({{ x.count }} centre{{ 's' if x.count > 1 }}, limit {{ x.limit }} characters, e.g. “{{ x.example }}”){{ '; ' if not loop.last }}{% endfor %}. Please check that column in the sheet.</span>{% endif %}
 {% if d.flag_mismatch_myplan or d.flag_mismatch_sim %}<br><span style="color:#b42318">The sheet’s own “Below … Benchmark” flag disagrees with “total &lt; benchmark” for {{ d.flag_mismatch_myplan }} myPlan row(s) and {{ d.flag_mismatch_sim }} SimTest row(s){% if d.flag_examples.myplan or d.flag_examples.sim %} (e.g. {{ (d.flag_examples.myplan + d.flag_examples.sim)|join(', ') }}){% endif %}.</span>{% endif %}
 {% if d.pairs %}<details style="margin-top:6px"><summary class="mute" style="cursor:pointer">Course groups found (Year Product Combo | Final Course Name → button){{ ' – using ' + d.cohort_from if d.cohort_from }}</summary>
 <p style="margin:6px 0 0">{% for k, v in d.pairs.items() %}{{ k }}: <b>{{ v }}</b>{{ ' · ' if not loop.last }}{% endfor %}</p></details>{% endif %}
@@ -30,6 +31,7 @@
 <div><label>{{ p.label }} workbook (.xlsx, tab{{ 's' if p.tabs|length > 1 }} {% for x in p.tabs %}“{{ x }}”{{ ' and ' if not loop.last }}{% endfor %})</label><input type="file" name="file" accept=".xlsx,.xlsm" required></div><button class="ghost">Upload &amp; refresh</button></form></details>
 </div>
 {% endfor %}
+<div class="card"><b>Checking a number against a sheet?</b> <a href="{{ url_for('admin_counts') }}">See students per centre for every course group →</a></div>
 <div class="card"><h3 style="margin-top:0">City → Region mapping <span class="mute">(shared by all products)</span></h3>
 <p class="mute">One per line: <code>City = Region</code>. Mentors are assigned to a Region, e.g. <code>Mumbai (East) = Mumbai</code>. Cities not listed are their own region.</p>
 <form method="post" action="{{ url_for('admin_regions') }}"><input type="hidden" name="csrf" value="{{ csrf() }}">
