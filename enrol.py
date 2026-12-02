@@ -232,10 +232,24 @@ def store(product, rows, source):
     rmap = {m.city: m.region for m in RegionMap.query.all()}
     CenterData.query.filter_by(product=product).delete()
     per = {}
+    # A text longer than its database column would make Postgres refuse the WHOLE import,
+    # so every text is cut to fit - and the sync report says which column had values that were too long.
+    cut = {}
+
+    def fit(field, value):
+        value = str(value or "")
+        limit = getattr(CenterData, field).type.length
+        if len(value) > limit:
+            c = cut.setdefault(field, {"count": 0, "example": value[:110], "limit": limit})
+            c["count"] += 1
+            return value[:limit]
+        return value
+
     for (cohort, centre), v in stats.items():
         city = v["city"] or centre.split(" - ")[0]
-        db.session.add(CenterData(product=product, cohort=cohort, coco=v["coco"] or "Unknown", city=city,
-                                  region=rmap.get(city, city), center=centre, raw=json.dumps(v["raw"])))
+        db.session.add(CenterData(product=product, cohort=fit("cohort", cohort), coco=fit("coco", v["coco"] or "Unknown"),
+                                  city=fit("city", city), region=fit("region", rmap.get(city, city)),
+                                  center=fit("center", centre), raw=json.dumps(v["raw"])))
         p = per.setdefault(cohort, {"centres": 0, "students": 0})
         p["centres"] += 1
         p["students"] += v["raw"]["enrol"]
@@ -243,6 +257,7 @@ def store(product, rows, source):
     rep["cohorts"] = per
     rep["other_cohorts"] = sorted(c for c in per if c not in wanted)
     rep["mode"] = "enrolment"
+    rep["truncated"] = cut
     stamp = datetime.now(timezone.utc).strftime("%d %b %Y %H:%M UTC")
     for k, v in ((f"last_updated:{product}", stamp), (f"last_source:{product}", source),
                  (f"sync_detail:{product}", json.dumps(rep)), (f"month_label:{product}", rep["month"])):
