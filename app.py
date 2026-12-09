@@ -230,7 +230,7 @@ def create_app():
     # ---------- dashboard ----------
     FILTER_KEYS = ("coco", "region", "center")
 
-    def build_cols(u, rows, f, expand_all):
+    def build_cols(u, rows, f, expand_all, all_rows=None):
         by_region = {}
         for r in rows:
             by_region.setdefault(r.region, []).append(r)
@@ -249,23 +249,32 @@ def create_app():
                 label = rs[0].center if (len(rs) == 1 and (f["center"] or expand_all)) else region
                 cols.append({"label": label, "kind": "total",
                              "vals": metrics.column_values([r.data for r in rs])})
+        all_rows = rows if all_rows is None else all_rows
+        use_all = [r for r in all_rows if not (u.sees_everything and r.region in metrics.EXCLUDE_FROM_TOTAL)]
+        excl = u.sees_everything and any(r.region in metrics.EXCLUDE_FROM_TOTAL for r in all_rows)
+        ims_label = "Total IMS (Excl " + ", ".join(metrics.EXCLUDE_FROM_TOTAL) + ")" if excl else "Total IMS"
+        narrowed = len(rows) < len(all_rows)          # a COCO / Region / Centre filter is applied
         if len(by_region) > 1:
             use = [r for r in rows if not (u.sees_everything and r.region in metrics.EXCLUDE_FROM_TOTAL)]
-            excl = u.sees_everything and any(r.region in metrics.EXCLUDE_FROM_TOTAL for r in rows)
-            if excl:
-                label = "All India (Excl " + ", ".join(metrics.EXCLUDE_FROM_TOTAL) + ")"
-            elif u.sees_everything:
-                label = "All India" + (f" ({f['coco']})" if f["coco"] else "")
-            else:
+            if not u.sees_everything:
                 label = "Total"
+            elif narrowed:
+                label = "Total (selected)"
+            else:
+                label = ims_label
             cols.append({"label": label, "kind": "grand",
                          "vals": metrics.column_values([r.data for r in use])})
+        # Admins / all-region users: always show IMS-wide total, even when a region or centre is picked
+        if u.sees_everything and narrowed and use_all:
+            cols.append({"label": ims_label, "kind": "grand",
+                         "vals": metrics.column_values([r.data for r in use_all])})
         return cols
 
     def dash_context(u):
         product = active_product(u)
         year_key, cohort = active_year(u)
         rows = visible_rows(u, product, cohort)
+        all_rows = rows                      # before the filters below narrow it (used for Total IMS)
         f = {k: request.args.get(k, "") for k in FILTER_KEYS}
         # Filters cascade: COCO -> Region -> Centre. Each list only offers what is left after the
         # choices above it, and a choice that no longer fits (parent changed) is dropped.
@@ -281,7 +290,7 @@ def create_app():
         selectable = any(len(v) > 1 for v in opts.values())
         has_sel = any(f.values()) or not selectable
         expand_all = request.args.get("expand") == "1"
-        cols = build_cols(u, rows, f, expand_all) if has_sel else []
+        cols = build_cols(u, rows, f, expand_all, all_rows) if has_sel else []
         return dict(f=f, opts=opts, has_sel=has_sel, expand_all=expand_all, cols=cols, product=product, cohort=cohort, cohort_label=P.pretty(cohort),
                     metrics=metrics.labelled(month_label(product)), title=P.heading(cohort))
 
