@@ -14,12 +14,20 @@ SUM_FIELDS = [
 # raw fields that are per-student targets -> combined as enrolment-weighted average
 WAVG_FIELDS = ["mpe_target", "mp_cov_target", "tpe_target", "sim_cov_target"]
 
+import re
+
 DASH = "–"
 
 # Regions kept as separate centre columns by default (the format file shows Bangalore by centre)
-EXPAND_REGIONS = ["Mumbai"]   # regions always shown centre-by-centre with a region total (add more, e.g. ["Mumbai", "Delhi"])
+EXPAND_REGIONS = []          # regions (or groups, e.g. "Mumbai") always shown centre-by-centre; empty = only when you pick the region / tick the box
 # Left out of the grand-total column (format file: "All India (Excl Bangalore)")
 EXCLUDE_FROM_TOTAL = []      # regions left out of the "All India" total (empty = everything is included)
+
+
+def region_group(region):
+    """'Mumbai (South)' -> 'Mumbai'. A region without brackets is its own group.
+    Regions that share a group (Mumbai (South), Mumbai (North), Mumbai (West) ...) get a combined '<group> - Total' column."""
+    return re.sub(r"\s*\([^)]*\)\s*$", "", region or "").strip() or (region or "")
 
 
 def _div(a, b):
