@@ -231,43 +231,51 @@ def create_app():
     FILTER_KEYS = ("coco", "region", "center")
 
     def build_cols(u, rows, f, expand_all, all_rows=None):
+        all_rows = rows if all_rows is None else all_rows
+        # everything this login may see (COCO filter kept) - basis for the group total and Total IMS
+        base = [r for r in all_rows if not f["coco"] or r.coco == f["coco"]]
+        group_regions = {}
+        for r in base:
+            group_regions.setdefault(metrics.region_group(r.region), set()).add(r.region)
         by_region = {}
         for r in rows:
             by_region.setdefault(r.region, []).append(r)
+        in_view = {}
+        for region in by_region:
+            in_view.setdefault(metrics.region_group(region), []).append(region)
         cols = []
         for region, rs in by_region.items():
+            g = metrics.region_group(region)
             expand = len(rs) > 1 and (expand_all or region in metrics.EXPAND_REGIONS
-                                      or len(by_region) == 1)
+                                      or g in metrics.EXPAND_REGIONS or len(by_region) == 1)
             if expand:
                 for r in rs:
                     cols.append({"label": r.center, "kind": "centre", "vals": metrics.column_values([r.data])})
                 cols.append({"label": f"{region} - Total", "kind": "total",
                              "vals": metrics.column_values([r.data for r in rs])})
             else:
-                # one centre picked in the Centre filter -> name the column after the centre, not its region
-                # one centre only: name the column after the centre when centre-wise was asked for
                 label = rs[0].center if (len(rs) == 1 and (f["center"] or expand_all)) else region
                 cols.append({"label": label, "kind": "total",
                              "vals": metrics.column_values([r.data for r in rs])})
-        all_rows = rows if all_rows is None else all_rows
-        use_all = [r for r in all_rows if not (u.sees_everything and r.region in metrics.EXCLUDE_FROM_TOTAL)]
-        excl = u.sees_everything and any(r.region in metrics.EXCLUDE_FROM_TOTAL for r in all_rows)
-        ims_label = "Total IMS (Excl " + ", ".join(metrics.EXCLUDE_FROM_TOTAL) + ")" if excl else "Total IMS"
-        narrowed = len(rows) < len(all_rows)          # a COCO / Region / Centre filter is applied
-        if len(by_region) > 1:
-            use = [r for r in rows if not (u.sees_everything and r.region in metrics.EXCLUDE_FROM_TOTAL)]
-            if not u.sees_everything:
-                label = "Total"
-            elif narrowed:
-                label = "Total (selected)"
-            else:
-                label = ims_label
-            cols.append({"label": label, "kind": "grand",
-                         "vals": metrics.column_values([r.data for r in use])})
-        # Admins / all-region users: always show IMS-wide total, even when a region or centre is picked
-        if u.sees_everything and narrowed and use_all:
-            cols.append({"label": ims_label, "kind": "grand",
-                         "vals": metrics.column_values([r.data for r in use_all])})
+            # after the last region of a group (Mumbai (South) / (North) / (West) ...) -> the group's own total
+            if len(group_regions[g]) > 1 and in_view[g][-1] == region:
+                grp = [r for r in base if metrics.region_group(r.region) == g]
+                cols.append({"label": f"{g} - Total", "kind": "total",
+                             "vals": metrics.column_values([r.data for r in grp])})
+        # one group fills the whole view -> its group total already is the selection total
+        one_group = len(in_view) == 1 and len(group_regions[next(iter(in_view))]) > 1
+        if len(by_region) > 1 and not one_group and (not u.sees_everything or len(rows) < len(base)):
+            sel = [r for r in rows if not (u.sees_everything and r.region in metrics.EXCLUDE_FROM_TOTAL)]
+            cols.append({"label": "Total (selected)" if u.sees_everything else "Total", "kind": "grand",
+                         "vals": metrics.column_values([r.data for r in sel])})
+        if u.sees_everything:                      # IMS-wide total, shown whatever region / centre is picked
+            use_all = [r for r in base if r.region not in metrics.EXCLUDE_FROM_TOTAL]
+            excl = any(r.region in metrics.EXCLUDE_FROM_TOTAL for r in base)
+            label = "Total IMS" + (" (Excl " + ", ".join(metrics.EXCLUDE_FROM_TOTAL) + ")" if excl else "") \
+                    + (f" ({f['coco']})" if f["coco"] else "")
+            if use_all:
+                cols.append({"label": label, "kind": "grand",
+                             "vals": metrics.column_values([r.data for r in use_all])})
         return cols
 
     def dash_context(u):
@@ -280,11 +288,20 @@ def create_app():
         # choices above it, and a choice that no longer fits (parent changed) is dropped.
         opts = {}
         for k in FILTER_KEYS:
-            opts[k] = sorted({getattr(r, k) for r in rows if getattr(r, k)})
+            vals = {getattr(r, k) for r in rows if getattr(r, k)}
+            if k == "region":                      # also offer a group such as "Mumbai" (= South + North + West ...)
+                groups = {}
+                for r in rows:
+                    groups.setdefault(metrics.region_group(r.region), set()).add(r.region)
+                vals |= {g for g, rs_ in groups.items() if len(rs_) > 1}
+            opts[k] = sorted(vals)
             if f[k] and f[k] not in opts[k]:
                 f[k] = ""
             if f[k]:
-                rows = [r for r in rows if getattr(r, k) == f[k]]
+                if k == "region":
+                    rows = [r for r in rows if r.region == f[k] or metrics.region_group(r.region) == f[k]]
+                else:
+                    rows = [r for r in rows if getattr(r, k) == f[k]]
         # The table only appears once something is selected. If this login has nothing to
         # choose between (every filter has a single option), show it straight away.
         selectable = any(len(v) > 1 for v in opts.values())
